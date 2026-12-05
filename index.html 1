@@ -1,0 +1,2262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inventory Management</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    @media print {
+      body > *:not(#printArea) { display: none !important; }
+      #printArea {
+        display: block !important;
+        visibility: visible !important;
+        position: static !important;
+        width: 100%;
+        padding: 16px;
+        background: white;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- PRINT AREA (Hidden on screen, used for Barcode Label & Low-Stock PDF/Print) -->
+  <div id="printArea" class="hidden"></div>
+
+  <!-- APP LOCK SCREEN (Staff vs Admin Login) -->
+  <div id="appLockScreen" class="fixed inset-0 z-50 bg-slate-900 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl p-6 sm:p-8 space-y-5">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md">
+          <i data-lucide="lock" class="w-7 h-7"></i>
+        </div>
+        <h1 id="lockStoreTitle" class="text-xl font-bold text-slate-900">Inventory Management Locked</h1>
+        <p class="text-sm text-slate-500">Sign in as Staff or Admin to continue</p>
+      </div>
+
+      <!-- Role Selector -->
+      <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+        <button id="btnRoleStaff" type="button" class="py-2 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition-all">Staff Login</button>
+        <button id="btnRoleAdmin" type="button" class="py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all">Admin Login</button>
+      </div>
+
+      <!-- Unlock Form -->
+      <form id="appUnlockForm" class="space-y-4">
+        <div>
+          <label id="lblPasswordRole" for="appPasswordInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Staff Password</label>
+          <div class="relative">
+            <input id="appPasswordInput" type="password" required placeholder="Enter password..." class="w-full px-4 py-3 pr-11 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button id="btnToggleAppPwd" type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1" aria-label="Show or hide password">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p id="appUnlockError" class="hidden text-xs text-red-600 font-medium mt-1.5">Incorrect password. Please try again.</p>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors shadow-sm">
+          Unlock Inventory
+        </button>
+
+        <div class="flex items-center justify-between pt-1">
+          <span id="defaultPwdHint" class="text-xs text-slate-400">Default Staff: <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">1234</code></span>
+          <button id="btnShowResetAppPwd" type="button" class="text-xs font-semibold text-emerald-600 hover:underline">
+            Forgot / Reset Password?
+          </button>
+        </div>
+      </form>
+
+      <!-- Reset Password Form -->
+      <form id="appResetForm" class="hidden space-y-4">
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+          Enter your <strong>Recovery PIN</strong> (default <code class="bg-amber-100 px-1 rounded">0000</code>) to reset the Staff Password.
+        </div>
+        <div>
+          <label for="recoveryPinInput" class="block text-xs font-semibold text-slate-700 mb-1">Recovery PIN</label>
+          <input id="recoveryPinInput" type="password" required placeholder="Enter recovery PIN..." class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div>
+          <label for="newAppPwdResetInput" class="block text-xs font-semibold text-slate-700 mb-1">New Staff Password</label>
+          <input id="newAppPwdResetInput" type="password" required minlength="4" placeholder="Minimum 4 characters" class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <p id="appResetError" class="hidden text-xs text-red-600 font-medium">Invalid Recovery PIN.</p>
+        <div class="flex items-center gap-2">
+          <button id="btnBackToUnlock" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">Back</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Reset Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="appShell" class="hidden min-h-screen flex flex-col pb-20 md:pb-0">
+    <!-- Top Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <i data-lucide="layers" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 id="headerStoreName" class="text-base sm:text-lg font-bold text-slate-900 truncate">Inventory Management</h1>
+              <span id="roleBadge" class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-600 shrink-0">Staff</span>
+            </div>
+            <p id="headerStoreSubtitle" class="text-xs text-slate-500 hidden sm:block">Rolls &amp; Material Inventory</p>
+          </div>
+        </div>
+
+        <!-- Desktop Navigation Tabs -->
+        <nav class="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl" aria-label="Primary navigation">
+          <button data-tab="inventory" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors bg-white text-slate-900 shadow-sm">
+            Inventory
+          </button>
+          <button data-tab="analytics" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors text-slate-600 hover:text-slate-900">
+            Analytics
+          </button>
+          <button data-tab="activity" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors text-slate-600 hover:text-slate-900">
+            Stock Log
+          </button>
+          <button id="navAdminBtn" data-tab="admin" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5">
+            <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+            <span>Admin</span>
+          </button>
+        </nav>
+
+        <!-- Header Actions -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button id="btnSyncNow" type="button" class="hidden items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 transition-colors" title="Sync with Cloud">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span class="hidden lg:inline">Sync</span>
+          </button>
+          <button id="btnEditMode" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-xl hover:bg-slate-200 transition-colors" title="Turn Edit Mode On/Off">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            <span id="editModeLabel">Edit: OFF</span>
+          </button>
+          <button id="btnLockApp" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors" title="Lock App">
+            <i data-lucide="lock" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Lock</span>
+          </button>
+          <button id="btnAddProduct" type="button" class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 active:scale-[0.98] transition-all shadow-sm">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Add Item</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+      <!-- KPI Summary Cards -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="Inventory summary">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-500">Total Items</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
+              <i data-lucide="boxes" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <p id="kpiTotalItems" class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">0</p>
+          <p class="mt-0.5 text-xs text-slate-500">All SKUs</p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-500">Fabric Rolls</span>
+            <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="scroll" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <p id="kpiMainRolls" class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">0</p>
+          <p class="mt-0.5 text-xs text-slate-500">Full rolls in stock</p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-500">Used Rolls</span>
+            <span class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <i data-lucide="scissors" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <p id="kpiUsedRolls" class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">0</p>
+          <p class="mt-0.5 text-xs text-slate-500">Opened / partial rolls</p>
+        </div>
+
+        <button id="kpiLowStockCard" type="button" class="text-left bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hover:border-amber-300 transition-colors">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-500">Low Stock Alerts</span>
+            <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            </span>
+          </div>
+          <p id="kpiLowStock" class="mt-2 text-2xl font-bold text-amber-600 tabular-nums">0</p>
+          <p class="mt-0.5 text-xs text-slate-500">Tap to filter low items</p>
+        </button>
+      </section>
+
+      <!-- VIEW 1: INVENTORY -->
+      <section id="view-inventory" class="space-y-4">
+        <!-- Inventory Sub-Options -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm space-y-2">
+          <div class="px-1 flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Inventory Sub-Options</span>
+            <span class="text-[11px] text-slate-400">Click any item for details &amp; barcode</span>
+          </div>
+          <div id="categoryTabsBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Inventory sub-options"></div>
+        </div>
+
+        <!-- Barcode Scan / Search & Low Stock Report Bar -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm flex flex-col lg:flex-row gap-3">
+          <div class="relative flex-1 flex items-center gap-2">
+            <div class="relative flex-1">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="searchInput" type="text" placeholder="Search name or barcode / SKU..." class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all" />
+            </div>
+            <button id="btnOpenScanner" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 active:scale-[0.98] transition-all whitespace-nowrap" title="Open Barcode Scanner">
+              <i data-lucide="scan-barcode" class="w-4 h-4"></i>
+              <span>Scan</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <button id="btnLowStockFilter" type="button" class="px-3.5 py-2.5 text-sm font-medium rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors whitespace-nowrap">
+              Low Stock Only
+            </button>
+            <button id="btnOpenLowStockReport" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold rounded-xl border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors whitespace-nowrap">
+              <i data-lucide="file-text" class="w-4 h-4"></i>
+              <span>Low-Stock List / PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Desktop Table View -->
+        <div class="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  <th class="py-3.5 px-4">Item / Fabric</th>
+                  <th class="py-3.5 px-4">Category</th>
+                  <th class="py-3.5 px-4">Notes</th>
+                  <th class="py-3.5 px-4 text-center">Stock Qty</th>
+                  <th class="py-3.5 px-4">Unit</th>
+                  <th class="py-3.5 px-4">Status</th>
+                  <th id="thActionsCol" class="py-3.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="desktopTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+          <div id="desktopEmptyState" class="hidden py-12 text-center">
+            <p class="text-sm font-medium text-slate-600">No items match your search or category tab.</p>
+            <button id="btnResetFiltersDesktop" type="button" class="mt-2 text-xs font-semibold text-emerald-600 hover:underline">Show all items</button>
+          </div>
+        </div>
+
+        <!-- Mobile Card View -->
+        <div id="mobileCardList" class="md:hidden space-y-3"></div>
+        <div id="mobileEmptyState" class="hidden md:hidden bg-white rounded-2xl border border-slate-200 py-10 px-4 text-center">
+          <p class="text-sm font-medium text-slate-600">No items match your search or category tab.</p>
+          <button id="btnResetFiltersMobile" type="button" class="mt-2 text-xs font-semibold text-emerald-600 hover:underline">Show all items</button>
+        </div>
+      </section>
+
+      <!-- VIEW 2: ANALYTICS -->
+      <section id="view-analytics" class="hidden space-y-4">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <h2 class="text-base font-semibold text-slate-900">Stock Quantity by Category</h2>
+            <p class="text-xs text-slate-500 mb-4">Total units across all active store categories</p>
+            <div class="relative h-72">
+              <canvas id="categoryQtyChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">Category Summary &amp; Export</h2>
+              <p class="text-xs text-slate-500 mt-1">Overview of quantities in each category</p>
+            </div>
+            <div id="categoryBreakdownList" class="my-4 space-y-2.5 max-h-56 overflow-y-auto"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button id="btnExportCsv" type="button" class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors shadow-sm">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Export CSV</span>
+              </button>
+              <button id="btnAnalyticsLowStock" type="button" class="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-sm font-semibold transition-colors">
+                <i data-lucide="file-text" class="w-4 h-4"></i>
+                <span>Low-Stock PDF / WA</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: STOCK ACTIVITY LOG -->
+      <section id="view-activity" class="hidden">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">Recent Stock Changes</h2>
+              <p class="text-xs text-slate-500">Every roll cut, stock-in, stock-out, or admin change</p>
+            </div>
+          </div>
+          <div id="activityLogList" class="divide-y divide-slate-100"></div>
+          <div id="activityEmptyState" class="py-10 text-center text-sm text-slate-500">
+            No stock changes recorded yet. Adjust any item quantity to see activity here.
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: LOCKED ADMIN PANEL (FULL SETTINGS) -->
+      <section id="view-admin" class="hidden">
+        <!-- Admin Lock Gate -->
+        <div id="adminLockGate" class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-md mx-auto shadow-sm space-y-5 my-4">
+          <div class="text-center space-y-2">
+            <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-900 text-white flex items-center justify-center">
+              <i data-lucide="shield-alert" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-slate-900">Admin Panel Locked</h2>
+            <p class="text-xs text-slate-500">Enter the Admin Password to manage store settings, categories, roles, passwords, and cloud sync.</p>
+          </div>
+          <form id="adminUnlockForm" class="space-y-4">
+            <div>
+              <label for="adminPasswordInput" class="block text-xs font-semibold text-slate-700 mb-1">Admin Password</label>
+              <input id="adminPasswordInput" type="password" required placeholder="Enter admin password..." class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-800" />
+              <p id="adminUnlockError" class="hidden text-xs text-red-600 font-medium mt-1.5">Incorrect Admin Password.</p>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors">
+              Unlock Admin Panel
+            </button>
+            <p class="text-center text-xs text-slate-400">Default Admin Password: <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">admin123</code></p>
+          </form>
+        </div>
+
+        <!-- Unlocked Admin Dashboard -->
+        <div id="adminDashboard" class="hidden space-y-5">
+          <div class="bg-slate-900 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <i data-lucide="shield-check" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h2 class="text-base font-bold">Admin Control Panel</h2>
+                <p class="text-xs text-slate-300">Full control over categories, units, staff permissions, passwords, and cloud sync</p>
+              </div>
+            </div>
+            <button id="btnLockAdmin" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors self-start sm:self-auto">
+              Lock Admin Panel
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- 1. Store Branding & Inventory Rules -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <h3 class="text-base font-semibold text-slate-900">Store &amp; Staff Rules</h3>
+              <form id="storeSettingsForm" class="space-y-3">
+                <div>
+                  <label for="cfgStoreName" class="block text-xs font-semibold text-slate-700 mb-1">Store Name</label>
+                  <input id="cfgStoreName" type="text" required class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label for="cfgStoreSubtitle" class="block text-xs font-semibold text-slate-700 mb-1">Store Subtitle</label>
+                  <input id="cfgStoreSubtitle" type="text" required class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label for="cfgStockStep" class="block text-xs font-semibold text-slate-700 mb-1">+/- Button Step</label>
+                    <input id="cfgStockStep" type="number" min="1" max="100" required class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </div>
+                  <div>
+                    <label for="cfgDefaultMinStock" class="block text-xs font-semibold text-slate-700 mb-1">Default Low Alert</label>
+                    <input id="cfgDefaultMinStock" type="number" min="0" required class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </div>
+                </div>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div>
+                    <span class="text-sm font-medium text-slate-800 block">Allow Staff to Cut / Reduce Stock</span>
+                    <span class="text-xs text-slate-500">Staff can cut rolls &amp; do Stock Out, but never Delete</span>
+                  </div>
+                  <input id="cfgStaffCanAdjust" type="checkbox" class="w-4 h-4 accent-emerald-600" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div>
+                    <span class="text-sm font-medium text-slate-800 block">Require Password on Startup</span>
+                    <span class="text-xs text-slate-500">Lock app automatically when opened</span>
+                  </div>
+                  <input id="cfgLockOnStart" type="checkbox" class="w-4 h-4 accent-emerald-600" />
+                </label>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors">
+                  Save Store Settings
+                </button>
+              </form>
+            </div>
+
+            <!-- 2. Manage Categories (Tabs) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div>
+                <h3 class="text-base font-semibold text-slate-900">Manage Categories (Sub-Options)</h3>
+                <p class="text-xs text-slate-500">Add or remove sub-options shown under Inventory</p>
+              </div>
+              <form id="addCategoryForm" class="flex gap-2">
+                <input id="newCategoryName" type="text" required placeholder="New category (e.g., Silk Rolls)" class="flex-1 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                <select id="newCategoryColor" class="px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white">
+                  <option value="emerald">Green</option>
+                  <option value="blue">Blue</option>
+                  <option value="amber">Amber</option>
+                  <option value="purple">Purple</option>
+                  <option value="slate">Gray</option>
+                </select>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">Add</button>
+              </form>
+              <div id="adminCategoriesList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+
+              <div class="pt-3 border-t border-slate-100 space-y-3">
+                <h4 class="text-sm font-semibold text-slate-900">Measurement Units</h4>
+                <form id="addUnitForm" class="flex gap-2">
+                  <input id="newUnitName" type="text" required placeholder="New unit (e.g., Bundles)" class="flex-1 px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">Add</button>
+                </form>
+                <div id="adminUnitsList" class="flex flex-wrap gap-2"></div>
+              </div>
+            </div>
+
+            <!-- 3. Mobile + Laptop Cloud Sync (Firebase REST) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="text-base font-semibold text-slate-900">Mobile &amp; Laptop Cloud Sync</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">Connect your Firebase Realtime Database URL to sync live across devices.</p>
+                </div>
+                <span id="syncStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 shrink-0">Local Only</span>
+              </div>
+              <form id="cloudSyncForm" class="space-y-3">
+                <div>
+                  <label for="cfgCloudUrl" class="block text-xs font-semibold text-slate-700 mb-1">Firebase Realtime DB URL (https://...)</label>
+                  <input id="cfgCloudUrl" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="submit" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Save Sync URL</button>
+                  <button id="btnPullCloud" type="button" class="py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold">Pull from Cloud</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 4. Password & Security Management -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <h3 class="text-base font-semibold text-slate-900">Staff &amp; Admin Passwords</h3>
+              <form id="changePasswordsForm" class="space-y-3">
+                <div>
+                  <label for="cfgAppPwd" class="block text-xs font-semibold text-slate-700 mb-1">New Staff Password (leave blank to keep)</label>
+                  <input id="cfgAppPwd" type="password" minlength="4" placeholder="New staff password..." class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label for="cfgRecoveryPin" class="block text-xs font-semibold text-slate-700 mb-1">New Recovery PIN (for resetting Staff Password)</label>
+                  <input id="cfgRecoveryPin" type="password" minlength="4" placeholder="New recovery PIN..." class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label for="cfgAdminPwd" class="block text-xs font-semibold text-slate-700 mb-1">New Admin Password</label>
+                  <input id="cfgAdminPwd" type="password" minlength="4" placeholder="New admin password..." class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors">
+                  Update Passwords
+                </button>
+              </form>
+            </div>
+
+            <!-- 5. Backup & Data Maintenance -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm lg:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 class="text-base font-semibold text-slate-900">Data Backup &amp; Reset</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Export or import all items, categories, and settings as JSON.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btnExportJson" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800">
+                  <i data-lucide="file-down" class="w-4 h-4 text-emerald-600"></i>
+                  <span>Export JSON</span>
+                </button>
+                <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer">
+                  <i data-lucide="file-up" class="w-4 h-4 text-blue-600"></i>
+                  <span>Import JSON</span>
+                  <input id="inputImportJson" type="file" accept=".json,application/json" class="hidden" />
+                </label>
+                <button id="btnClearLog" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200">Clear Log</button>
+                <button id="btnResetDemo" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100">Restore Sample Data</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 flex items-center justify-around h-16 px-2" aria-label="Mobile navigation">
+      <button data-tab="inventory" class="mobile-nav-tab flex flex-col items-center justify-center gap-1 flex-1 py-1 text-emerald-600">
+        <i data-lucide="package" class="w-5 h-5"></i>
+        <span class="text-[11px] font-medium">Inventory</span>
+      </button>
+      <button data-tab="analytics" class="mobile-nav-tab flex flex-col items-center justify-center gap-1 flex-1 py-1 text-slate-500">
+        <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+        <span class="text-[11px] font-medium">Analytics</span>
+      </button>
+      <button data-tab="activity" class="mobile-nav-tab flex flex-col items-center justify-center gap-1 flex-1 py-1 text-slate-500">
+        <i data-lucide="history" class="w-5 h-5"></i>
+        <span class="text-[11px] font-medium">Log</span>
+      </button>
+      <button id="mobileAdminBtn" data-tab="admin" class="mobile-nav-tab flex flex-col items-center justify-center gap-1 flex-1 py-1 text-slate-500">
+        <i data-lucide="shield" class="w-5 h-5"></i>
+        <span class="text-[11px] font-medium">Admin</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Add / Edit Product Modal -->
+  <div id="productModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="modalTitle" class="text-base font-bold text-slate-900">Add New Item</h3>
+        <button id="btnCloseModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="productForm" class="p-5 space-y-4 overflow-y-auto">
+        <input type="hidden" id="fieldId" />
+        <div>
+          <label for="fieldName" class="block text-xs font-semibold text-slate-700 mb-1">Item / Fabric Name *</label>
+          <input id="fieldName" type="text" required placeholder="e.g., Cotton Lawn Roll (White)" class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="fieldSku" class="block text-xs font-semibold text-slate-700 mb-1">Barcode / SKU *</label>
+            <input id="fieldSku" type="text" required placeholder="e.g., FR-101" class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label for="fieldCategory" class="block text-xs font-semibold text-slate-700 mb-1">Category *</label>
+            <select id="fieldCategory" required class="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="fieldQty" class="block text-xs font-semibold text-slate-700 mb-1">Stock Qty *</label>
+            <input id="fieldQty" type="number" min="0" step="1" required placeholder="0" class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label for="fieldUnit" class="block text-xs font-semibold text-slate-700 mb-1">Unit *</label>
+            <select id="fieldUnit" class="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"></select>
+          </div>
+          <div>
+            <label for="fieldMinStock" class="block text-xs font-semibold text-slate-700 mb-1">Low Alert *</label>
+            <input id="fieldMinStock" type="number" min="0" step="1" required placeholder="5" class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+        <div>
+          <label for="fieldNotes" class="block text-xs font-semibold text-slate-700 mb-1">Notes (Color, Width, Shelf, etc.)</label>
+          <input id="fieldNotes" type="text" placeholder="e.g., 60-inch width, Shelf A2" class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2">
+          <button id="btnCancelModal" type="button" class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors shadow-sm">Save Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Item Detail Modal (with Barcode, Print Label, and Roll Cut & Shift) -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="min-w-0 pr-2">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Item Details</p>
+          <h3 id="detailName" class="text-base font-bold text-slate-900 truncate">Item Name</h3>
+        </div>
+        <button id="btnCloseDetail" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="detailCategory" class="inline-block px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">Category</span>
+          <span id="detailStatus"></span>
+          <span id="detailSku" class="text-xs font-medium text-slate-500 ml-auto">SKU: —</span>
+        </div>
+
+        <!-- Barcode Preview + Print / Download Label -->
+        <div class="p-3 rounded-2xl bg-white border border-slate-200 flex flex-col items-center gap-2.5">
+          <svg id="detailBarcodeSvg" class="max-w-full h-16"></svg>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <button id="btnPrintBarcode" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              <span>Print Label</span>
+            </button>
+            <button id="btnDownloadBarcode" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Save Label PNG</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <span class="text-xs text-slate-500 block">Current Stock</span>
+            <p id="detailQtyUnit" class="mt-1 text-xl font-bold text-slate-900 tabular-nums">0 Rolls</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <span class="text-xs text-slate-500 block">Low Stock Alert At</span>
+            <p id="detailMinStock" class="mt-1 text-xl font-bold text-slate-900 tabular-nums">5</p>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+          <span class="text-xs font-semibold text-slate-600 block mb-1">Notes / Location</span>
+          <p id="detailNotes" class="text-sm text-slate-800">—</p>
+        </div>
+
+        <!-- Roll Cut & Shift Section (Shown for Fabric Rolls or Used Rolls) -->
+        <div id="rollCutBox" class="hidden p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span id="rollCutTitle" class="text-xs font-bold text-blue-900">Open Roll &amp; Move to Used Rolls</span>
+            <i data-lucide="scissors" class="w-4 h-4 text-blue-600"></i>
+          </div>
+          <form id="rollCutForm" class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <input id="rollCutInput" type="number" min="1" step="1" required placeholder="Meters/Yards..." class="flex-1 min-w-[110px] px-3 py-2 text-xs bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <button id="btnRollCutSubmit" type="submit" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap">
+              Cut &amp; Shift
+            </button>
+          </form>
+          <p id="rollCutHint" class="text-[11px] text-blue-700">Reduces 1 full roll and adds remaining meters to Used Rolls.</p>
+        </div>
+
+        <!-- Edit Controls (Only when Edit Mode is ON & permitted) -->
+        <div id="detailEditControls" class="hidden space-y-4">
+          <div class="flex items-center justify-between p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200">
+            <span class="text-xs font-semibold text-emerald-900">Quick Adjust Stock</span>
+            <div class="flex items-center gap-2">
+              <button id="btnDetailDec" type="button" class="px-3 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 font-bold text-sm">-1</button>
+              <span id="detailQtyLive" class="w-10 text-center font-bold text-base tabular-nums text-slate-900">0</span>
+              <button id="btnDetailInc" type="button" class="px-3 h-9 rounded-xl border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">+1</button>
+            </div>
+          </div>
+
+          <div id="detailAdminBtns" class="pt-1 flex items-center justify-between gap-2">
+            <button id="btnDetailDelete" type="button" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-sm font-semibold">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span>Delete</span>
+            </button>
+            <button id="btnDetailEdit" type="button" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+              <span>Edit Item</span>
+            </button>
+          </div>
+        </div>
+        <p id="detailReadOnlyHint" class="text-xs text-center text-slate-400">Turn on <strong>Edit: ON</strong> in the top bar to adjust stock, edit, or delete.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Low-Stock Report Modal (PDF Print & WhatsApp Copy) -->
+  <div id="lowStockModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Low-Stock Order List</h3>
+          <p class="text-xs text-slate-500">Items at or below minimum alert level</p>
+        </div>
+        <button id="btnCloseLowStockModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="lowStockReportList" class="p-5 space-y-2.5 overflow-y-auto flex-1"></div>
+      <div class="px-5 py-4 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2 bg-slate-50">
+        <button id="btnCopyWhatsApp" type="button" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>
+          <span>Copy for WhatsApp</span>
+        </button>
+        <button id="btnPrintLowStockPdf" type="button" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold">
+          <i data-lucide="printer" class="w-4 h-4"></i>
+          <span>Print / Save PDF</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barcode Scanner Modal -->
+  <div id="scannerModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="scan-barcode" class="w-5 h-5 text-emerald-600"></i>
+          <h3 class="text-base font-bold text-slate-900">Barcode Scanner</h3>
+        </div>
+        <button id="btnCloseScanner" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="relative rounded-2xl overflow-hidden bg-slate-900 aspect-video flex items-center justify-center">
+          <video id="scannerVideo" class="w-full h-full object-cover hidden" autoplay playsinline muted></video>
+          <div id="scannerPlaceholder" class="text-center p-4 space-y-2">
+            <i data-lucide="camera" class="w-8 h-8 text-slate-400 mx-auto"></i>
+            <p id="scannerStatusText" class="text-xs text-slate-300">Starting camera...</p>
+          </div>
+        </div>
+
+        <label class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs sm:text-sm font-semibold cursor-pointer transition-colors">
+          <i data-lucide="camera" class="w-4 h-4"></i>
+          <span>Take / Upload Barcode Photo (Mobile)</span>
+          <input id="barcodePhotoInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </label>
+        <div id="qrFileReaderTmp" class="hidden"></div>
+
+        <form id="manualScanForm" class="space-y-2">
+          <label for="manualScanInput" class="block text-xs font-semibold text-slate-700">USB Scanner or Type Barcode / SKU</label>
+          <div class="flex gap-2">
+            <input id="manualScanInput" type="text" placeholder="Scan or type SKU (e.g. FR-101)..." class="flex-1 px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Find</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl p-5 shadow-xl space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+          <i data-lucide="trash-2" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Delete Item?</h3>
+          <p id="confirmMessage" class="text-sm text-slate-600 mt-1">Are you sure you want to remove this item from inventory?</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <button id="btnCancelDelete" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200">Cancel</button>
+        <button id="btnConfirmDelete" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-20 md:bottom-6 right-4 left-4 sm:left-auto sm:w-auto z-50 bg-slate-900 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toastText">Saved</span>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'inv_mgmt_inventory_v5';
+    const LOG_STORAGE_KEY = 'inv_mgmt_logs_v5';
+    const AUTH_STORAGE_KEY = 'inv_mgmt_auth_v5';
+    const SETTINGS_STORAGE_KEY = 'inv_mgmt_settings_v5';
+
+    const DEFAULT_AUTH = {
+      appPassword: '1234',
+      recoveryPin: '0000',
+      adminPassword: 'admin123'
+    };
+
+    const DEFAULT_SETTINGS = {
+      storeName: 'Inventory Management',
+      storeSubtitle: 'Rolls & Material Inventory',
+      stockStep: 1,
+      defaultMinStock: 5,
+      lockOnStart: true,
+      staffCanAdjust: true,
+      cloudSyncUrl: '',
+      categories: [
+        { name: 'Fabric Rolls', color: 'emerald' },
+        { name: 'Used Rolls', color: 'blue' },
+        { name: 'Different Material', color: 'slate' }
+      ],
+      units: ['Rolls', 'Meters', 'Yards', 'Kg', 'Boxes', 'Packs', 'Pcs']
+    };
+
+    const DEFAULT_PRODUCTS = [
+      { id: 'f1', name: 'Cotton Lawn Roll (White)', sku: 'FR-101', category: 'Fabric Rolls', qty: 18, unit: 'Rolls', minStock: 5, notes: '60-inch width, Shelf A1' },
+      { id: 'f2', name: 'Polyester Lining Roll (Black)', sku: 'FR-102', category: 'Fabric Rolls', qty: 12, unit: 'Rolls', minStock: 4, notes: '44-inch width, Shelf A2' },
+      { id: 'f3', name: 'Wash & Wear Suiting (Navy)', sku: 'FR-103', category: 'Fabric Rolls', qty: 4, unit: 'Rolls', minStock: 5, notes: '58-inch width, Shelf B1' },
+      { id: 'f4', name: 'Denim Twill Roll (Half-Used)', sku: 'UR-201', category: 'Used Rolls', qty: 28, unit: 'Meters', minStock: 10, notes: 'Opened roll, Rack C1' },
+      { id: 'f5', name: 'Silk Chiffon Roll (Half-Used)', sku: 'UR-202', category: 'Used Rolls', qty: 9, unit: 'Meters', minStock: 12, notes: 'Peach shade, Rack C2' },
+      { id: 'f6', name: 'Polyester Sewing Thread', sku: 'MT-301', category: 'Different Material', qty: 35, unit: 'Boxes', minStock: 10, notes: 'Mixed colors' },
+      { id: 'f7', name: 'Metal Zippers (8-inch)', sku: 'MT-302', category: 'Different Material', qty: 6, unit: 'Packs', minStock: 8, notes: '100 pcs per pack' },
+      { id: 'f8', name: 'Fusible Buckram / Interlining', sku: 'MT-303', category: 'Different Material', qty: 45, unit: 'Meters', minStock: 15, notes: 'Medium stiffness' }
+    ];
+
+    const COLOR_STYLES = {
+      emerald: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+      blue: 'bg-blue-50 text-blue-700 border border-blue-200',
+      amber: 'bg-amber-50 text-amber-800 border border-amber-200',
+      purple: 'bg-purple-50 text-purple-700 border border-purple-200',
+      slate: 'bg-slate-100 text-slate-700 border border-slate-200'
+    };
+
+    let state = {
+      products: [],
+      logs: [],
+      auth: { ...DEFAULT_AUTH },
+      settings: structuredClone(DEFAULT_SETTINGS),
+      loginRoleChoice: 'staff',
+      currentRole: 'staff', // 'staff' or 'admin'
+      isAppUnlocked: false,
+      isAdminUnlocked: false,
+      editMode: false,
+      activeTab: 'inventory',
+      search: '',
+      category: 'all',
+      lowStockOnly: false,
+      pendingDeleteId: null,
+      activeDetailId: null
+    };
+
+    let categoryChart = null;
+    let toastTimer = null;
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        const savedLogs = localStorage.getItem(LOG_STORAGE_KEY);
+        const savedAuth = localStorage.getItem(AUTH_STORAGE_KEY);
+        const savedSettings = localStorage.getItem(SETTINGS_STORAGE_KEY);
+        state.products = saved ? JSON.parse(saved) : structuredClone(DEFAULT_PRODUCTS);
+        state.logs = savedLogs ? JSON.parse(savedLogs) : [];
+        state.auth = savedAuth ? { ...DEFAULT_AUTH, ...JSON.parse(savedAuth) } : { ...DEFAULT_AUTH };
+        state.settings = savedSettings ? { ...structuredClone(DEFAULT_SETTINGS), ...JSON.parse(savedSettings) } : structuredClone(DEFAULT_SETTINGS);
+      } catch (e) {
+        state.products = structuredClone(DEFAULT_PRODUCTS);
+        state.logs = [];
+        state.auth = { ...DEFAULT_AUTH };
+        state.settings = structuredClone(DEFAULT_SETTINGS);
+      }
+    }
+
+    let autoSyncTimer = null;
+
+    function saveState(skipCloudPush = false) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.products));
+        localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(state.logs));
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(state.auth));
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(state.settings));
+      } catch (e) {
+        // Ignore storage errors
+      }
+      if (!skipCloudPush && (state.settings.cloudSyncUrl || '').trim().startsWith('https://')) {
+        pushToCloud(true);
+      }
+    }
+
+    async function pushToCloud(silent = false) {
+      const base = (state.settings.cloudSyncUrl || '').trim().replace(/\/+$/, '');
+      if (!base || !base.startsWith('https://')) {
+        if (!silent) showToast('Set a valid https:// Firebase URL in Admin first');
+        return;
+      }
+      try {
+        const res = await fetch(`${base}/inventory_app.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ products: state.products, settings: state.settings, updatedAt: Date.now() })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!silent) showToast('Synced to Cloud');
+      } catch (err) {
+        if (!silent) showToast('Cloud sync failed — saved locally');
+      }
+    }
+
+    async function pullFromCloud(silent = false) {
+      const base = (state.settings.cloudSyncUrl || '').trim().replace(/\/+$/, '');
+      if (!base || !base.startsWith('https://')) {
+        if (!silent) showToast('Enter a valid https:// Firebase URL first');
+        return;
+      }
+      try {
+        const res = await fetch(`${base}/inventory_app.json`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && Array.isArray(data.products)) {
+          state.products = data.products;
+          if (data.settings) state.settings = { ...structuredClone(DEFAULT_SETTINGS), ...data.settings };
+          saveState(true);
+          renderAll();
+          if (!silent) showToast('Pulled latest inventory from Cloud');
+        } else {
+          if (!silent) showToast('No cloud data found yet');
+        }
+      } catch (err) {
+        if (!silent) showToast('Could not pull from Cloud');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toastText');
+      toastText.textContent = message;
+      toast.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2600);
+    }
+
+    function addLog(action, itemName, detail) {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      state.logs.unshift({
+        id: 'log_' + Date.now(),
+        action: `${action} (${state.currentRole === 'admin' ? 'Admin' : 'Staff'})`,
+        itemName,
+        detail,
+        time: timeStr
+      });
+      if (state.logs.length > 80) state.logs.pop();
+    }
+
+    function applyBranding() {
+      const name = state.settings.storeName || 'Inventory Management';
+      const sub = state.settings.storeSubtitle || 'Rolls & Material Inventory';
+      document.title = name;
+      document.getElementById('headerStoreName').textContent = name;
+      document.getElementById('headerStoreSubtitle').textContent = sub;
+      document.getElementById('lockStoreTitle').textContent = `${name} Locked`;
+
+      const isAdmin = state.currentRole === 'admin';
+      const badge = document.getElementById('roleBadge');
+      badge.textContent = isAdmin ? 'Admin' : 'Staff';
+      badge.className = isAdmin
+        ? 'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-emerald-100 text-emerald-700 shrink-0'
+        : 'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-slate-100 text-slate-600 shrink-0';
+
+      document.getElementById('btnAddProduct').classList.toggle('hidden', !isAdmin);
+      document.getElementById('navAdminBtn').classList.toggle('hidden', !isAdmin);
+      document.getElementById('mobileAdminBtn').classList.toggle('hidden', !isAdmin);
+
+      const hasCloud = Boolean((state.settings.cloudSyncUrl || '').trim().startsWith('https://'));
+      const syncBtn = document.getElementById('btnSyncNow');
+      syncBtn.classList.toggle('hidden', !hasCloud);
+      syncBtn.classList.toggle('inline-flex', hasCloud);
+    }
+
+    function getFilteredProducts() {
+      const q = state.search.trim().toLowerCase();
+      return state.products.filter((p) => {
+        const matchesQuery = !q ||
+          p.name.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          (p.notes && p.notes.toLowerCase().includes(q));
+        const matchesCategory = state.category === 'all' || p.category === state.category;
+        const matchesLowStock = !state.lowStockOnly || p.qty <= p.minStock;
+        return matchesQuery && matchesCategory && matchesLowStock;
+      });
+    }
+
+    function renderKpis() {
+      const totalItems = state.products.length;
+      const mainRolls = state.products
+        .filter((p) => p.category === 'Fabric Rolls')
+        .reduce((sum, p) => sum + Number(p.qty), 0);
+      const usedRolls = state.products
+        .filter((p) => p.category === 'Used Rolls')
+        .reduce((sum, p) => sum + Number(p.qty), 0);
+      const lowStockCount = state.products.filter((p) => p.qty <= p.minStock).length;
+
+      document.getElementById('kpiTotalItems').textContent = totalItems;
+      document.getElementById('kpiMainRolls').textContent = mainRolls;
+      document.getElementById('kpiUsedRolls').textContent = usedRolls;
+      document.getElementById('kpiLowStock').textContent = lowStockCount;
+
+      const lowCard = document.getElementById('kpiLowStockCard');
+      lowCard.classList.toggle('ring-2', state.lowStockOnly);
+      lowCard.classList.toggle('ring-amber-400', state.lowStockOnly);
+    }
+
+    function renderCategoryTabs() {
+      const bar = document.getElementById('categoryTabsBar');
+      const allCats = state.settings.categories.map((c) => c.name);
+      state.products.forEach((p) => {
+        if (!allCats.includes(p.category)) allCats.push(p.category);
+      });
+
+      if (state.category !== 'all' && !allCats.includes(state.category)) {
+        state.category = 'all';
+      }
+
+      const tabs = [{ name: 'all', label: 'All Items', count: state.products.length }];
+      allCats.forEach((cat) => {
+        const count = state.products.filter((p) => p.category === cat).length;
+        tabs.push({ name: cat, label: cat, count });
+      });
+
+      bar.innerHTML = tabs.map((t) => {
+        const active = state.category === t.name;
+        const cls = active
+          ? 'bg-emerald-600 text-white shadow-sm'
+          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900';
+        const badgeCls = active ? 'bg-white/20 text-white' : 'bg-white text-slate-600';
+        return `
+          <button data-cat-tab="${escapeHtml(t.name)}" type="button" class="shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors ${cls}">
+            <span>${escapeHtml(t.label)}</span>
+            <span class="px-1.5 py-0.5 rounded-md text-[11px] font-semibold tabular-nums ${badgeCls}">${t.count}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderModalSelects() {
+      const catSelect = document.getElementById('fieldCategory');
+      const unitSelect = document.getElementById('fieldUnit');
+      catSelect.innerHTML = state.settings.categories
+        .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`)
+        .join('');
+      unitSelect.innerHTML = state.settings.units
+        .map((u) => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`)
+        .join('');
+    }
+
+    function getStatusBadge(p) {
+      if (p.qty === 0) {
+        return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">Out of Stock</span>';
+      }
+      if (p.qty <= p.minStock) {
+        return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Low Stock</span>';
+      }
+      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">In Stock</span>';
+    }
+
+    function getCategoryPill(categoryName) {
+      const found = state.settings.categories.find((c) => c.name === categoryName);
+      const color = found ? found.color : 'slate';
+      return COLOR_STYLES[color] || COLOR_STYLES.slate;
+    }
+
+    function renderEditModeBtn() {
+      const btn = document.getElementById('btnEditMode');
+      const lbl = document.getElementById('editModeLabel');
+      const isAdmin = state.currentRole === 'admin';
+      const staffAllowed = state.settings.staffCanAdjust;
+
+      if (!isAdmin && !staffAllowed) {
+        btn.classList.add('hidden');
+        state.editMode = false;
+      } else {
+        btn.classList.remove('hidden');
+      }
+
+      if (state.editMode) {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-amber-600 border border-amber-600 rounded-xl hover:bg-amber-700 transition-colors shadow-sm';
+        lbl.textContent = 'Edit: ON';
+      } else {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-xl hover:bg-slate-200 transition-colors';
+        lbl.textContent = 'Edit: OFF';
+      }
+      const thActions = document.getElementById('thActionsCol');
+      if (thActions) thActions.classList.toggle('hidden', !(state.editMode && isAdmin));
+    }
+
+    function renderInventory() {
+      renderEditModeBtn();
+      const items = getFilteredProducts();
+      const step = Number(state.settings.stockStep) || 1;
+      const canEdit = state.editMode;
+      const isAdmin = state.currentRole === 'admin';
+      const tbody = document.getElementById('desktopTableBody');
+      const mobileList = document.getElementById('mobileCardList');
+      const desktopEmpty = document.getElementById('desktopEmptyState');
+      const mobileEmpty = document.getElementById('mobileEmptyState');
+
+      const btnLow = document.getElementById('btnLowStockFilter');
+      if (state.lowStockOnly) {
+        btnLow.className = 'px-3.5 py-2.5 text-sm font-semibold rounded-xl border border-amber-300 bg-amber-50 text-amber-800 transition-colors whitespace-nowrap';
+      } else {
+        btnLow.className = 'px-3.5 py-2.5 text-sm font-medium rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors whitespace-nowrap';
+      }
+
+      if (items.length === 0) {
+        tbody.innerHTML = '';
+        mobileList.innerHTML = '';
+        desktopEmpty.classList.remove('hidden');
+        mobileEmpty.classList.remove('hidden');
+        return;
+      }
+
+      desktopEmpty.classList.add('hidden');
+      mobileEmpty.classList.add('hidden');
+
+      tbody.innerHTML = items.map((p) => `
+        <tr data-detail-id="${escapeHtml(p.id)}" class="hover:bg-slate-50/80 transition-colors cursor-pointer">
+          <td class="py-3.5 px-4">
+            <div class="font-semibold text-slate-900">${escapeHtml(p.name)}</div>
+            <div class="text-xs text-slate-500">Barcode / SKU: ${escapeHtml(p.sku)}</div>
+          </td>
+          <td class="py-3.5 px-4">
+            <span class="inline-block px-2.5 py-1 rounded-lg text-xs font-medium ${getCategoryPill(p.category)}">${escapeHtml(p.category)}</span>
+          </td>
+          <td class="py-3.5 px-4 text-xs text-slate-600 max-w-[200px] truncate">${escapeHtml(p.notes || '—')}</td>
+          <td class="py-3.5 px-4">
+            <div class="flex items-center justify-center gap-2">
+              ${canEdit ? `<button data-action="dec" data-id="${escapeHtml(p.id)}" type="button" class="px-2 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center" aria-label="Decrease stock">-${step}</button>` : ''}
+              <span class="w-10 text-center font-bold tabular-nums text-slate-900">${p.qty}</span>
+              ${canEdit && isAdmin ? `<button data-action="inc" data-id="${escapeHtml(p.id)}" type="button" class="px-2 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center" aria-label="Increase stock">+${step}</button>` : ''}
+            </div>
+          </td>
+          <td class="py-3.5 px-4 text-xs font-medium text-slate-600">${escapeHtml(p.unit || 'Pcs')}</td>
+          <td class="py-3.5 px-4">${getStatusBadge(p)}</td>
+          ${canEdit && isAdmin ? `<td class="py-3.5 px-4 text-right">
+            <div class="inline-flex items-center gap-1">
+              <button data-action="edit" data-id="${escapeHtml(p.id)}" type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50" aria-label="Edit item">
+                <i data-lucide="pencil" class="w-4 h-4 pointer-events-none"></i>
+              </button>
+              <button data-action="delete" data-id="${escapeHtml(p.id)}" type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50" aria-label="Delete item">
+                <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
+              </button>
+            </div>
+          </td>` : ''}
+        </tr>
+      `).join('');
+
+      mobileList.innerHTML = items.map((p) => `
+        <div data-detail-id="${escapeHtml(p.id)}" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 cursor-pointer active:bg-slate-50">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="font-semibold text-slate-900 text-sm truncate">${escapeHtml(p.name)}</h3>
+              <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(p.category)} · SKU: ${escapeHtml(p.sku)}</p>
+              ${p.notes ? `<p class="text-xs text-slate-400 mt-0.5 truncate">${escapeHtml(p.notes)}</p>` : ''}
+            </div>
+            ${getStatusBadge(p)}
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+            <div>
+              <p class="text-xs text-slate-500">Available Stock</p>
+              <p class="text-sm font-bold text-slate-900 tabular-nums">${p.qty} ${escapeHtml(p.unit || 'Pcs')}</p>
+            </div>
+            ${canEdit ? `<div class="flex items-center gap-2">
+              <button data-action="dec" data-id="${escapeHtml(p.id)}" type="button" class="px-2.5 h-9 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center">-${step}</button>
+              <span class="w-8 text-center font-bold text-base tabular-nums text-slate-900">${p.qty}</span>
+              ${isAdmin ? `<button data-action="inc" data-id="${escapeHtml(p.id)}" type="button" class="px-2.5 h-9 rounded-xl border border-emerald-200 bg-emerald-50 active:bg-emerald-200 text-emerald-700 font-bold text-sm flex items-center justify-center">+${step}</button>` : ''}
+            </div>` : '<span class="text-xs text-slate-400">Tap for details</span>'}
+          </div>
+          ${canEdit && isAdmin ? `<div class="flex items-center justify-end gap-3 pt-1 text-xs">
+            <button data-action="edit" data-id="${escapeHtml(p.id)}" type="button" class="font-medium text-slate-600 hover:text-emerald-600">Edit</button>
+            <button data-action="delete" data-id="${escapeHtml(p.id)}" type="button" class="font-medium text-red-600 hover:text-red-700">Delete</button>
+          </div>` : ''}
+        </div>
+      `).join('');
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderAnalytics() {
+      const byCategory = {};
+      state.products.forEach((p) => {
+        byCategory[p.category] = (byCategory[p.category] || 0) + Number(p.qty);
+      });
+
+      const breakdownEl = document.getElementById('categoryBreakdownList');
+      breakdownEl.innerHTML = Object.entries(byCategory).map(([cat, qty]) => `
+        <div class="flex items-center justify-between py-2 px-3 rounded-xl bg-slate-50 border border-slate-100">
+          <span class="text-sm font-medium text-slate-700">${escapeHtml(cat)}</span>
+          <span class="text-sm font-bold text-slate-900 tabular-nums">${qty} units</span>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400">No items in inventory.</p>';
+
+      const ctx = document.getElementById('categoryQtyChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+
+      if (categoryChart) categoryChart.destroy();
+      categoryChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: Object.keys(byCategory),
+          datasets: [{
+            label: 'Total Units',
+            data: Object.values(byCategory),
+            backgroundColor: ['#10b981', '#3b82f6', '#64748b', '#f59e0b', '#a855f7'],
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+    }
+
+    function renderActivityLog() {
+      const list = document.getElementById('activityLogList');
+      const empty = document.getElementById('activityEmptyState');
+
+      if (state.logs.length === 0) {
+        list.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+
+      empty.classList.add('hidden');
+      list.innerHTML = state.logs.map((log) => `
+        <div class="py-3 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-900 truncate">${escapeHtml(log.itemName)}</p>
+            <p class="text-xs text-slate-500">${escapeHtml(log.action)} — ${escapeHtml(log.detail)}</p>
+          </div>
+          <span class="text-xs text-slate-400 shrink-0 tabular-nums">${escapeHtml(log.time)}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderAdminView() {
+      document.getElementById('adminLockGate').classList.toggle('hidden', state.isAdminUnlocked);
+      document.getElementById('adminDashboard').classList.toggle('hidden', !state.isAdminUnlocked);
+      if (!state.isAdminUnlocked) return;
+
+      document.getElementById('cfgStoreName').value = state.settings.storeName;
+      document.getElementById('cfgStoreSubtitle').value = state.settings.storeSubtitle;
+      document.getElementById('cfgStockStep').value = state.settings.stockStep;
+      document.getElementById('cfgDefaultMinStock').value = state.settings.defaultMinStock;
+      document.getElementById('cfgStaffCanAdjust').checked = Boolean(state.settings.staffCanAdjust);
+      document.getElementById('cfgLockOnStart').checked = Boolean(state.settings.lockOnStart);
+      document.getElementById('cfgCloudUrl').value = state.settings.cloudSyncUrl || '';
+
+      const syncBadge = document.getElementById('syncStatusBadge');
+      const hasUrl = Boolean((state.settings.cloudSyncUrl || '').trim().startsWith('https://'));
+      syncBadge.textContent = hasUrl ? 'Cloud Ready' : 'Local Only';
+      syncBadge.className = hasUrl
+        ? 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700 shrink-0'
+        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 shrink-0';
+
+      const catList = document.getElementById('adminCategoriesList');
+      catList.innerHTML = state.settings.categories.map((c, idx) => `
+        <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+          <span class="px-2 py-0.5 rounded-md text-xs font-medium ${COLOR_STYLES[c.color] || COLOR_STYLES.slate}">${escapeHtml(c.name)}</span>
+          ${state.settings.categories.length > 1
+            ? `<button data-del-cat="${idx}" type="button" class="text-xs font-medium text-red-600 hover:text-red-700 px-2 py-1">Remove</button>`
+            : '<span class="text-[11px] text-slate-400">Default</span>'}
+        </div>
+      `).join('');
+
+      const unitList = document.getElementById('adminUnitsList');
+      unitList.innerHTML = state.settings.units.map((u, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-medium">
+          <span>${escapeHtml(u)}</span>
+          ${state.settings.units.length > 1
+            ? `<button data-del-unit="${idx}" type="button" class="text-slate-400 hover:text-red-600 font-bold" aria-label="Remove unit">&times;</button>`
+            : ''}
+        </span>
+      `).join('');
+    }
+
+    function renderAll() {
+      applyBranding();
+      renderKpis();
+      renderCategoryTabs();
+      renderModalSelects();
+      renderInventory();
+      renderActivityLog();
+      renderAdminView();
+      if (state.activeTab === 'analytics') renderAnalytics();
+    }
+
+    function switchTab(tab) {
+      if (tab === 'admin' && state.currentRole !== 'admin') {
+        showToast('Admin access required');
+        return;
+      }
+      state.activeTab = tab;
+      ['inventory', 'analytics', 'activity', 'admin'].forEach((t) => {
+        document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+      });
+
+      document.querySelectorAll('.nav-tab').forEach((btn) => {
+        const active = btn.dataset.tab === tab;
+        btn.className = active
+          ? 'nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors bg-white text-slate-900 shadow-sm inline-flex items-center gap-1.5'
+          : 'nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5';
+      });
+
+      document.querySelectorAll('.mobile-nav-tab').forEach((btn) => {
+        const active = btn.dataset.tab === tab;
+        btn.className = active
+          ? 'mobile-nav-tab flex flex-col items-center justify-center gap-1 flex-1 py-1 text-emerald-600'
+          : 'mobile-nav-tab flex flex-col items-center justify-center gap-1 flex-1 py-1 text-slate-500';
+      });
+
+      if (tab === 'analytics') renderAnalytics();
+      if (tab === 'admin') renderAdminView();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function lockApp() {
+      if (autoSyncTimer) {
+        clearInterval(autoSyncTimer);
+        autoSyncTimer = null;
+      }
+      state.isAppUnlocked = false;
+      state.isAdminUnlocked = false;
+      state.editMode = false;
+      document.getElementById('appPasswordInput').value = '';
+      document.getElementById('appUnlockError').classList.add('hidden');
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('appLockScreen').classList.remove('hidden');
+      renderAdminView();
+    }
+
+    function unlockApp(role) {
+      state.currentRole = role;
+      state.isAppUnlocked = true;
+      state.isAdminUnlocked = role === 'admin';
+      document.getElementById('appLockScreen').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      switchTab('inventory');
+      renderAll();
+      if (window.lucide) lucide.createIcons();
+      if ((state.settings.cloudSyncUrl || '').trim().startsWith('https://')) {
+        pullFromCloud(true);
+      }
+      if (autoSyncTimer) clearInterval(autoSyncTimer);
+      autoSyncTimer = setInterval(() => {
+        if (!state.isAppUnlocked) return;
+        const modalOpen = !document.getElementById('productModal').classList.contains('hidden') ||
+                          !document.getElementById('detailModal').classList.contains('hidden');
+        if (!modalOpen && (state.settings.cloudSyncUrl || '').trim().startsWith('https://')) {
+          pullFromCloud(true);
+        }
+      }, 10000);
+    }
+
+    function openProductModal(product = null) {
+      if (state.currentRole !== 'admin') return;
+      renderModalSelects();
+      const defaultCat = state.category !== 'all'
+        ? state.category
+        : (state.settings.categories[0]?.name || 'Fabric Rolls');
+      document.getElementById('modalTitle').textContent = product ? 'Edit Item' : 'Add New Item';
+      document.getElementById('fieldId').value = product ? product.id : '';
+      document.getElementById('fieldName').value = product ? product.name : '';
+      document.getElementById('fieldSku').value = product ? product.sku : '';
+      document.getElementById('fieldCategory').value = product ? product.category : defaultCat;
+      document.getElementById('fieldQty').value = product ? product.qty : '';
+      document.getElementById('fieldUnit').value = product ? (product.unit || state.settings.units[0]) : (state.settings.units[0] || 'Rolls');
+      document.getElementById('fieldMinStock').value = product ? product.minStock : state.settings.defaultMinStock;
+      document.getElementById('fieldNotes').value = product ? (product.notes || '') : '';
+      document.getElementById('productModal').classList.remove('hidden');
+    }
+
+    function closeProductModal() {
+      document.getElementById('productModal').classList.add('hidden');
+    }
+
+    function openDetailModal(id) {
+      const product = state.products.find((p) => p.id === id);
+      if (!product) return;
+      state.activeDetailId = id;
+      const step = Number(state.settings.stockStep) || 1;
+      const isAdmin = state.currentRole === 'admin';
+
+      document.getElementById('detailName').textContent = product.name;
+      const catEl = document.getElementById('detailCategory');
+      catEl.textContent = product.category;
+      catEl.className = `inline-block px-2.5 py-1 rounded-lg text-xs font-medium ${getCategoryPill(product.category)}`;
+      document.getElementById('detailStatus').innerHTML = getStatusBadge(product);
+      document.getElementById('detailSku').textContent = `SKU: ${product.sku}`;
+      document.getElementById('detailQtyUnit').textContent = `${product.qty} ${product.unit || 'Pcs'}`;
+      document.getElementById('detailMinStock').textContent = `${product.minStock} ${product.unit || 'Pcs'}`;
+      document.getElementById('detailNotes').textContent = product.notes || 'No notes added';
+      document.getElementById('detailQtyLive').textContent = product.qty;
+      document.getElementById('btnDetailDec').textContent = `-${step}`;
+      document.getElementById('btnDetailInc').textContent = `+${step}`;
+      document.getElementById('btnDetailInc').classList.toggle('hidden', !isAdmin);
+
+      // Render real scannable Code-128 Barcode
+      const svg = document.getElementById('detailBarcodeSvg');
+      if (typeof JsBarcode !== 'undefined' && svg) {
+        try {
+          JsBarcode(svg, product.sku || product.id, {
+            format: 'CODE128',
+            width: 2,
+            height: 48,
+            displayValue: true,
+            fontSize: 12,
+            margin: 4
+          });
+        } catch (err) {
+          svg.innerHTML = '';
+        }
+      }
+
+      // Roll Cut & Shift Box (Fabric Rolls -> Used Rolls, or direct cut on Used Rolls)
+      const rollBox = document.getElementById('rollCutBox');
+      const canCut = state.editMode && (product.category === 'Fabric Rolls' || product.category === 'Used Rolls') && product.qty > 0;
+      rollBox.classList.toggle('hidden', !canCut);
+      if (canCut) {
+        const isMain = product.category === 'Fabric Rolls';
+        document.getElementById('rollCutTitle').textContent = isMain
+          ? 'Open 1 Roll & Shift to Used Rolls'
+          : 'Cut Meters / Yards from Used Roll';
+        document.getElementById('rollCutInput').placeholder = isMain ? 'Remaining meters/yards...' : 'Cut meters/yards...';
+        document.getElementById('btnRollCutSubmit').textContent = isMain ? 'Open & Shift' : 'Cut Stock';
+        document.getElementById('rollCutHint').textContent = isMain
+          ? 'Reduces 1 full roll and moves remaining meters/yards into Used Rolls.'
+          : 'Subtracts the cut meters/yards directly from this Used Roll.';
+      }
+
+      document.getElementById('detailEditControls').classList.toggle('hidden', !state.editMode);
+      document.getElementById('detailAdminBtns').classList.toggle('hidden', !isAdmin);
+      document.getElementById('detailReadOnlyHint').classList.toggle('hidden', state.editMode);
+      document.getElementById('detailModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeDetailModal() {
+      state.activeDetailId = null;
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    function handleInventoryAction(e) {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) {
+        const row = e.target.closest('[data-detail-id]');
+        if (row) openDetailModal(row.dataset.detailId);
+        return;
+      }
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      const product = state.products.find((p) => p.id === id);
+      if (!product) return;
+      const step = Number(state.settings.stockStep) || 1;
+      const isAdmin = state.currentRole === 'admin';
+
+      if (action === 'inc' && isAdmin) {
+        product.qty += step;
+        addLog(`Stock In (+${step})`, product.name, `New qty: ${product.qty} ${product.unit || ''}`);
+        saveState();
+        renderAll();
+      } else if (action === 'dec') {
+        if (product.qty > 0) {
+          product.qty = Math.max(0, product.qty - step);
+          addLog(`Stock Out (-${step})`, product.name, `New qty: ${product.qty} ${product.unit || ''}`);
+          saveState();
+          renderAll();
+        }
+      } else if (action === 'edit' && isAdmin) {
+        openProductModal(product);
+      } else if (action === 'delete' && isAdmin) {
+        state.pendingDeleteId = id;
+        document.getElementById('confirmMessage').textContent = `Remove "${product.name}" from your store inventory?`;
+        document.getElementById('confirmModal').classList.remove('hidden');
+      }
+    }
+
+    function openLowStockReport() {
+      const lowItems = state.products.filter((p) => p.qty <= p.minStock);
+      const list = document.getElementById('lowStockReportList');
+      if (lowItems.length === 0) {
+        list.innerHTML = '<p class="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-center font-medium">All items are well stocked! No low-stock items right now.</p>';
+      } else {
+        list.innerHTML = lowItems.map((p) => `
+          <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(p.name)}</p>
+              <p class="text-xs text-slate-500">${escapeHtml(p.category)} · SKU: ${escapeHtml(p.sku)}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-bold text-amber-700 tabular-nums">${p.qty} ${escapeHtml(p.unit || 'Pcs')}</p>
+              <p class="text-[11px] text-slate-400">Min: ${p.minStock}</p>
+            </div>
+          </div>
+        `).join('');
+      }
+      document.getElementById('lowStockModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function copyLowStockForWhatsApp() {
+      const lowItems = state.products.filter((p) => p.qty <= p.minStock);
+      if (lowItems.length === 0) {
+        showToast('No low-stock items to copy');
+        return;
+      }
+      const lines = [
+        `*${state.settings.storeName} — Low Stock List*`,
+        ...lowItems.map((p, i) => `${i + 1}. ${p.name} (${p.sku}) — *${p.qty} ${p.unit}* left`)
+      ];
+      const text = lines.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('Copied for WhatsApp!')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Copied for WhatsApp!');
+    }
+
+    let scannerStream = null;
+    let scannerInterval = null;
+
+    function triggerPrint(htmlContent) {
+      const area = document.getElementById('printArea');
+      area.innerHTML = htmlContent;
+      area.classList.remove('hidden');
+      const cleanup = () => {
+        area.classList.add('hidden');
+      };
+      window.onafterprint = cleanup;
+      setTimeout(() => {
+        window.print();
+      }, 100);
+    }
+
+    function printLowStockPdf() {
+      const lowItems = state.products.filter((p) => p.qty <= p.minStock);
+      const html = `
+        <h2 style="font-size:18px;font-weight:700;margin-bottom:4px;">${escapeHtml(state.settings.storeName)} — Low Stock Report</h2>
+        <p style="font-size:12px;color:#64748b;margin-bottom:14px;">Generated: ${new Date().toLocaleString()}</p>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr style="border-bottom:2px solid #0f172a;text-align:left;">
+              <th style="padding:6px;">SKU</th>
+              <th style="padding:6px;">Item Name</th>
+              <th style="padding:6px;">Category</th>
+              <th style="padding:6px;">Current Qty</th>
+              <th style="padding:6px;">Min Alert</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${lowItems.map((p) => `
+              <tr style="border-bottom:1px solid #cbd5e1;">
+                <td style="padding:6px;">${escapeHtml(p.sku)}</td>
+                <td style="padding:6px;">${escapeHtml(p.name)}</td>
+                <td style="padding:6px;">${escapeHtml(p.category)}</td>
+                <td style="padding:6px;font-weight:700;">${p.qty} ${escapeHtml(p.unit || '')}</td>
+                <td style="padding:6px;">${p.minStock}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+      triggerPrint(html);
+    }
+
+    function printBarcodeLabel() {
+      const product = state.products.find((p) => p.id === state.activeDetailId);
+      if (!product) return;
+      const html = `
+        <div style="border:1px solid #0f172a;padding:12px;width:280px;text-align:center;font-family:sans-serif;background:#fff;">
+          <div style="font-size:13px;font-weight:700;margin-bottom:2px;">${escapeHtml(product.name)}</div>
+          <div style="font-size:10px;color:#475569;margin-bottom:6px;">${escapeHtml(product.category)}</div>
+          <svg id="printBarcodeSvg" style="margin:0 auto;"></svg>
+        </div>
+      `;
+      const area = document.getElementById('printArea');
+      area.innerHTML = html;
+      area.classList.remove('hidden');
+      if (typeof JsBarcode !== 'undefined') {
+        JsBarcode('#printBarcodeSvg', product.sku || product.id, {
+          format: 'CODE128',
+          width: 2,
+          height: 55,
+          displayValue: true,
+          fontSize: 13
+        });
+      }
+      window.onafterprint = () => area.classList.add('hidden');
+      setTimeout(() => {
+        window.print();
+      }, 150);
+    }
+
+    function downloadBarcodePng() {
+      const product = state.products.find((p) => p.id === state.activeDetailId);
+      const svg = document.getElementById('detailBarcodeSvg');
+      if (!product || !svg) return;
+
+      const svgData = new XMLSerializer().serializeToString(svg);
+      const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const pad = 24;
+        const headerH = 44;
+        canvas.width = Math.max(320, img.width + pad * 2);
+        canvas.height = img.height + headerH + pad;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 14px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(product.name.slice(0, 34), canvas.width / 2, 22);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText(product.category, canvas.width / 2, 38);
+        ctx.drawImage(img, (canvas.width - img.width) / 2, headerH);
+        URL.revokeObjectURL(url);
+
+        const pngUrl = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = `barcode_${(product.sku || product.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.png`;
+        a.click();
+        showToast('Barcode label PNG saved');
+      };
+      img.src = url;
+    }
+
+    function handleScannedCode(code) {
+      const clean = String(code || '').trim().toLowerCase();
+      if (!clean) return;
+      const found = state.products.find((p) => p.sku.toLowerCase() === clean || p.id.toLowerCase() === clean);
+      if (found) {
+        closeScannerModal();
+        openDetailModal(found.id);
+        showToast(`Found: ${found.name}`);
+      } else {
+        showToast(`No item found for barcode "${code}"`);
+      }
+    }
+
+    async function openScannerModal() {
+      document.getElementById('scannerModal').classList.remove('hidden');
+      const video = document.getElementById('scannerVideo');
+      const placeholder = document.getElementById('scannerPlaceholder');
+      const statusText = document.getElementById('scannerStatusText');
+      const manualInput = document.getElementById('manualScanInput');
+      manualInput.value = '';
+      setTimeout(() => manualInput.focus(), 100);
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusText.textContent = 'Live camera unavailable here — use Take Photo or type SKU below.';
+        return;
+      }
+
+      try {
+        scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = scannerStream;
+        video.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+
+        if ('BarcodeDetector' in window) {
+          const detector = new BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'qr_code'] });
+          scannerInterval = setInterval(async () => {
+            if (video.readyState !== 4) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                handleScannedCode(codes[0].rawValue);
+              }
+            } catch (e) {}
+          }, 400);
+        } else {
+          statusText.textContent = 'Live auto-detect not supported on this browser — use USB scanner or type SKU below.';
+        }
+      } catch (err) {
+        video.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        statusText.textContent = 'Live camera blocked in preview (works on HTTPS mobile) — use Take Photo or type SKU below.';
+      }
+    }
+
+    function closeScannerModal() {
+      if (scannerInterval) {
+        clearInterval(scannerInterval);
+        scannerInterval = null;
+      }
+      if (scannerStream) {
+        scannerStream.getTracks().forEach((t) => t.stop());
+        scannerStream = null;
+      }
+      const video = document.getElementById('scannerVideo');
+      video.srcObject = null;
+      video.classList.add('hidden');
+      document.getElementById('scannerPlaceholder').classList.remove('hidden');
+      document.getElementById('scannerModal').classList.add('hidden');
+    }
+
+    function exportCsv() {
+      const headers = ['Barcode/SKU', 'Item Name', 'Category', 'Qty', 'Unit', 'Low Alert', 'Notes'];
+      const rows = state.products.map((p) => [
+        p.sku,
+        `"${String(p.name).replace(/"/g, '""')}"`,
+        `"${String(p.category).replace(/"/g, '""')}"`,
+        p.qty,
+        p.unit || 'Pcs',
+        p.minStock,
+        `"${String(p.notes || '').replace(/"/g, '""')}"`
+      ].join(','));
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'inventory_management.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV exported');
+    }
+
+    function exportJson() {
+      const payload = { products: state.products, settings: state.settings };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'inventory_backup.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Backup JSON downloaded');
+    }
+
+    function resetFilters() {
+      state.search = '';
+      state.category = 'all';
+      state.lowStockOnly = false;
+      document.getElementById('searchInput').value = '';
+      renderAll();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      applyBranding();
+      if (window.lucide) lucide.createIcons();
+
+      if (!state.settings.lockOnStart) {
+        unlockApp('admin');
+      }
+
+      // Role Selector on Lock Screen
+      document.getElementById('btnRoleStaff').addEventListener('click', () => {
+        state.loginRoleChoice = 'staff';
+        document.getElementById('btnRoleStaff').className = 'py-2 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition-all';
+        document.getElementById('btnRoleAdmin').className = 'py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all';
+        document.getElementById('lblPasswordRole').textContent = 'Staff Password';
+        document.getElementById('defaultPwdHint').innerHTML = 'Default Staff: <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">1234</code>';
+      });
+
+      document.getElementById('btnRoleAdmin').addEventListener('click', () => {
+        state.loginRoleChoice = 'admin';
+        document.getElementById('btnRoleAdmin').className = 'py-2 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition-all';
+        document.getElementById('btnRoleStaff').className = 'py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all';
+        document.getElementById('lblPasswordRole').textContent = 'Admin Password';
+        document.getElementById('defaultPwdHint').innerHTML = 'Default Admin: <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">admin123</code>';
+      });
+
+      document.getElementById('btnToggleAppPwd').addEventListener('click', () => {
+        const input = document.getElementById('appPasswordInput');
+        input.type = input.type === 'password' ? 'text' : 'password';
+      });
+
+      document.getElementById('appUnlockForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const entered = document.getElementById('appPasswordInput').value;
+        const expected = state.loginRoleChoice === 'admin' ? state.auth.adminPassword : state.auth.appPassword;
+        if (entered === expected) {
+          document.getElementById('appUnlockError').classList.add('hidden');
+          unlockApp(state.loginRoleChoice);
+        } else {
+          document.getElementById('appUnlockError').classList.remove('hidden');
+        }
+      });
+
+      document.getElementById('btnShowResetAppPwd').addEventListener('click', () => {
+        document.getElementById('appUnlockForm').classList.add('hidden');
+        document.getElementById('appResetForm').classList.remove('hidden');
+        document.getElementById('appResetError').classList.add('hidden');
+      });
+
+      document.getElementById('btnBackToUnlock').addEventListener('click', () => {
+        document.getElementById('appResetForm').classList.add('hidden');
+        document.getElementById('appUnlockForm').classList.remove('hidden');
+      });
+
+      document.getElementById('appResetForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const pin = document.getElementById('recoveryPinInput').value;
+        const newPwd = document.getElementById('newAppPwdResetInput').value.trim();
+        if (pin !== state.auth.recoveryPin) {
+          document.getElementById('appResetError').classList.remove('hidden');
+          return;
+        }
+        state.auth.appPassword = newPwd;
+        addLog('Security', 'Staff Password', 'Reset via Recovery PIN');
+        saveState();
+        document.getElementById('recoveryPinInput').value = '';
+        document.getElementById('newAppPwdResetInput').value = '';
+        document.getElementById('appResetForm').classList.add('hidden');
+        document.getElementById('appUnlockForm').classList.remove('hidden');
+        showToast('Staff password reset!');
+      });
+
+      document.getElementById('btnLockApp').addEventListener('click', lockApp);
+      document.getElementById('btnEditMode').addEventListener('click', () => {
+        state.editMode = !state.editMode;
+        renderInventory();
+        showToast(state.editMode ? 'Edit Mode ON' : 'Edit Mode OFF — items protected');
+      });
+      document.getElementById('btnSyncNow').addEventListener('click', () => pushToCloud(false));
+
+      // Admin Panel Lock & Settings Handlers
+      document.getElementById('adminUnlockForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const entered = document.getElementById('adminPasswordInput').value;
+        if (entered === state.auth.adminPassword) {
+          state.isAdminUnlocked = true;
+          document.getElementById('adminPasswordInput').value = '';
+          document.getElementById('adminUnlockError').classList.add('hidden');
+          renderAdminView();
+          showToast('Admin panel unlocked');
+        } else {
+          document.getElementById('adminUnlockError').classList.remove('hidden');
+        }
+      });
+
+      document.getElementById('btnLockAdmin').addEventListener('click', () => {
+        state.isAdminUnlocked = false;
+        renderAdminView();
+        showToast('Admin panel locked');
+      });
+
+      document.getElementById('storeSettingsForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.settings.storeName = document.getElementById('cfgStoreName').value.trim() || 'Inventory Management';
+        state.settings.storeSubtitle = document.getElementById('cfgStoreSubtitle').value.trim() || 'Rolls & Material Inventory';
+        state.settings.stockStep = Math.max(1, parseInt(document.getElementById('cfgStockStep').value, 10) || 1);
+        state.settings.defaultMinStock = Math.max(0, parseInt(document.getElementById('cfgDefaultMinStock').value, 10) || 5);
+        state.settings.staffCanAdjust = document.getElementById('cfgStaffCanAdjust').checked;
+        state.settings.lockOnStart = document.getElementById('cfgLockOnStart').checked;
+        addLog('Admin Settings', 'Store & Rules', `Step: ${state.settings.stockStep}`);
+        saveState();
+        renderAll();
+        showToast('Store settings saved');
+      });
+
+      document.getElementById('cloudSyncForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.settings.cloudSyncUrl = document.getElementById('cfgCloudUrl').value.trim();
+        saveState();
+        renderAll();
+        if (state.settings.cloudSyncUrl) {
+          pushToCloud(false);
+        } else {
+          showToast('Cloud sync URL cleared (Local Only)');
+        }
+      });
+
+      document.getElementById('btnPullCloud').addEventListener('click', () => pullFromCloud(false));
+
+      document.getElementById('addCategoryForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('newCategoryName').value.trim();
+        const color = document.getElementById('newCategoryColor').value;
+        if (!name) return;
+        if (state.settings.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+          showToast('Category already exists');
+          return;
+        }
+        state.settings.categories.push({ name, color });
+        addLog('Category Added', name, 'Added in Admin Panel');
+        document.getElementById('newCategoryName').value = '';
+        saveState();
+        renderAll();
+        showToast(`Category "${name}" added`);
+      });
+
+      document.getElementById('adminCategoriesList').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-del-cat]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.delCat);
+        const removed = state.settings.categories[idx];
+        if (!removed || state.settings.categories.length <= 1) return;
+        state.settings.categories.splice(idx, 1);
+        addLog('Category Removed', removed.name, 'Removed in Admin Panel');
+        saveState();
+        renderAll();
+        showToast(`Category "${removed.name}" removed`);
+      });
+
+      document.getElementById('addUnitForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const unit = document.getElementById('newUnitName').value.trim();
+        if (!unit) return;
+        if (state.settings.units.some((u) => u.toLowerCase() === unit.toLowerCase())) {
+          showToast('Unit already exists');
+          return;
+        }
+        state.settings.units.push(unit);
+        document.getElementById('newUnitName').value = '';
+        saveState();
+        renderAll();
+        showToast(`Unit "${unit}" added`);
+      });
+
+      document.getElementById('adminUnitsList').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-del-unit]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.delUnit);
+        if (state.settings.units.length <= 1) return;
+        const removed = state.settings.units[idx];
+        state.settings.units.splice(idx, 1);
+        saveState();
+        renderAll();
+        showToast(`Unit "${removed}" removed`);
+      });
+
+      document.getElementById('changePasswordsForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const newApp = document.getElementById('cfgAppPwd').value.trim();
+        const newPin = document.getElementById('cfgRecoveryPin').value.trim();
+        const newAdmin = document.getElementById('cfgAdminPwd').value.trim();
+        let changed = [];
+        if (newApp) { state.auth.appPassword = newApp; changed.push('Staff Password'); }
+        if (newPin) { state.auth.recoveryPin = newPin; changed.push('Recovery PIN'); }
+        if (newAdmin) { state.auth.adminPassword = newAdmin; changed.push('Admin Password'); }
+        if (changed.length === 0) {
+          showToast('Enter at least one new password or PIN');
+          return;
+        }
+        addLog('Security Updated', changed.join(', '), 'Changed in Admin Panel');
+        saveState();
+        document.getElementById('cfgAppPwd').value = '';
+        document.getElementById('cfgRecoveryPin').value = '';
+        document.getElementById('cfgAdminPwd').value = '';
+        showToast('Passwords updated');
+      });
+
+      // Navigation, Sub-Options & Barcode Scan Lookup
+      document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      document.getElementById('categoryTabsBar').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-cat-tab]');
+        if (!btn) return;
+        state.category = btn.dataset.catTab;
+        renderCategoryTabs();
+        renderInventory();
+      });
+
+      const searchEl = document.getElementById('searchInput');
+      searchEl.addEventListener('input', (e) => {
+        state.search = e.target.value;
+        renderInventory();
+      });
+      searchEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const code = searchEl.value.trim().toLowerCase();
+          if (!code) return;
+          const exact = state.products.find((p) => p.sku.toLowerCase() === code);
+          if (exact) {
+            e.preventDefault();
+            openDetailModal(exact.id);
+          }
+        }
+      });
+
+      document.getElementById('btnLowStockFilter').addEventListener('click', () => {
+        state.lowStockOnly = !state.lowStockOnly;
+        renderAll();
+      });
+
+      document.getElementById('kpiLowStockCard').addEventListener('click', () => {
+        state.lowStockOnly = !state.lowStockOnly;
+        switchTab('inventory');
+        renderAll();
+      });
+
+      document.getElementById('btnResetFiltersDesktop').addEventListener('click', resetFilters);
+      document.getElementById('btnResetFiltersMobile').addEventListener('click', resetFilters);
+      document.getElementById('desktopTableBody').addEventListener('click', handleInventoryAction);
+      document.getElementById('mobileCardList').addEventListener('click', handleInventoryAction);
+
+      // Low-Stock Report Modal
+      document.getElementById('btnOpenLowStockReport').addEventListener('click', openLowStockReport);
+      document.getElementById('btnAnalyticsLowStock').addEventListener('click', openLowStockReport);
+      document.getElementById('btnCloseLowStockModal').addEventListener('click', () => {
+        document.getElementById('lowStockModal').classList.add('hidden');
+      });
+      document.getElementById('btnCopyWhatsApp').addEventListener('click', copyLowStockForWhatsApp);
+      document.getElementById('btnPrintLowStockPdf').addEventListener('click', printLowStockPdf);
+
+      // Detail Modal & Roll Cut Handlers
+      document.getElementById('btnCloseDetail').addEventListener('click', closeDetailModal);
+      document.getElementById('btnPrintBarcode').addEventListener('click', printBarcodeLabel);
+      document.getElementById('btnDownloadBarcode').addEventListener('click', downloadBarcodePng);
+      document.getElementById('btnOpenScanner').addEventListener('click', openScannerModal);
+      document.getElementById('btnCloseScanner').addEventListener('click', closeScannerModal);
+      document.getElementById('manualScanForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleScannedCode(document.getElementById('manualScanInput').value);
+      });
+      document.getElementById('barcodePhotoInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const statusText = document.getElementById('scannerStatusText');
+        statusText.textContent = 'Reading barcode from photo...';
+        try {
+          if ('BarcodeDetector' in window) {
+            const bitmap = await createImageBitmap(file);
+            const detector = new BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'qr_code'] });
+            const codes = await detector.detect(bitmap);
+            if (codes && codes.length > 0 && codes[0].rawValue) {
+              handleScannedCode(codes[0].rawValue);
+              e.target.value = '';
+              return;
+            }
+          }
+          if (typeof Html5Qrcode !== 'undefined') {
+            const html5Qr = new Html5Qrcode('qrFileReaderTmp');
+            const decoded = await html5Qr.scanFile(file, false);
+            if (decoded) {
+              handleScannedCode(decoded);
+              e.target.value = '';
+              return;
+            }
+          }
+          showToast('Could not read barcode — try clearer photo or type SKU');
+          statusText.textContent = 'Could not detect barcode in photo. Try again or type SKU.';
+        } catch (err) {
+          showToast('Could not read barcode — try clearer photo');
+          statusText.textContent = 'Could not detect barcode in photo. Try again or type SKU.';
+        }
+        e.target.value = '';
+      });
+
+      document.getElementById('rollCutForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const product = state.products.find((p) => p.id === state.activeDetailId);
+        const amount = parseInt(document.getElementById('rollCutInput').value, 10) || 0;
+        if (!product || amount <= 0) return;
+
+        if (product.category === 'Fabric Rolls') {
+          if (product.qty <= 0) {
+            showToast('No full rolls left to open');
+            return;
+          }
+          product.qty -= 1;
+          const usedName = `${product.name} (Opened)`;
+          const existingUsed = state.products.find((p) => p.category === 'Used Rolls' && p.name === usedName);
+          if (existingUsed) {
+            existingUsed.qty += amount;
+          } else {
+            state.products.unshift({
+              id: 'ur_' + Date.now(),
+              name: usedName,
+              sku: `${product.sku}-U`,
+              category: 'Used Rolls',
+              qty: amount,
+              unit: 'Meters',
+              minStock: 10,
+              notes: `Opened from ${product.sku}`
+            });
+          }
+          addLog('Opened & Shifted Roll', product.name, `-1 Roll, +${amount} Meters in Used Rolls`);
+          showToast(`1 Roll shifted to Used Rolls (${amount}m)`);
+        } else if (product.category === 'Used Rolls') {
+          product.qty = Math.max(0, product.qty - amount);
+          addLog(`Cut Roll (-${amount})`, product.name, `Remaining: ${product.qty} ${product.unit || 'Meters'}`);
+          showToast(`Cut ${amount} ${product.unit || 'Meters'}`);
+        }
+
+        document.getElementById('rollCutInput').value = '';
+        saveState();
+        renderAll();
+        openDetailModal(product.id);
+      });
+
+      document.getElementById('btnDetailInc').addEventListener('click', () => {
+        if (state.currentRole !== 'admin') return;
+        const p = state.products.find((x) => x.id === state.activeDetailId);
+        if (!p) return;
+        const step = Number(state.settings.stockStep) || 1;
+        p.qty += step;
+        addLog(`Stock In (+${step})`, p.name, `New qty: ${p.qty} ${p.unit || ''}`);
+        saveState();
+        renderAll();
+        openDetailModal(p.id);
+      });
+
+      document.getElementById('btnDetailDec').addEventListener('click', () => {
+        const p = state.products.find((x) => x.id === state.activeDetailId);
+        if (!p || p.qty <= 0) return;
+        const step = Number(state.settings.stockStep) || 1;
+        p.qty = Math.max(0, p.qty - step);
+        addLog(`Stock Out (-${step})`, p.name, `New qty: ${p.qty} ${p.unit || ''}`);
+        saveState();
+        renderAll();
+        openDetailModal(p.id);
+      });
+
+      document.getElementById('btnDetailEdit').addEventListener('click', () => {
+        if (state.currentRole !== 'admin') return;
+        const p = state.products.find((x) => x.id === state.activeDetailId);
+        if (!p) return;
+        closeDetailModal();
+        openProductModal(p);
+      });
+
+      document.getElementById('btnDetailDelete').addEventListener('click', () => {
+        if (state.currentRole !== 'admin') return;
+        const p = state.products.find((x) => x.id === state.activeDetailId);
+        if (!p) return;
+        closeDetailModal();
+        state.pendingDeleteId = p.id;
+        document.getElementById('confirmMessage').textContent = `Remove "${p.name}" from your store inventory?`;
+        document.getElementById('confirmModal').classList.remove('hidden');
+      });
+
+      // Add / Edit Product
+      document.getElementById('btnAddProduct').addEventListener('click', () => openProductModal());
+      document.getElementById('btnCloseModal').addEventListener('click', closeProductModal);
+      document.getElementById('btnCancelModal').addEventListener('click', closeProductModal);
+
+      document.getElementById('productForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (state.currentRole !== 'admin') return;
+        const id = document.getElementById('fieldId').value;
+        const itemData = {
+          name: document.getElementById('fieldName').value.trim(),
+          sku: document.getElementById('fieldSku').value.trim(),
+          category: document.getElementById('fieldCategory').value,
+          qty: Math.max(0, parseInt(document.getElementById('fieldQty').value, 10) || 0),
+          unit: document.getElementById('fieldUnit').value,
+          minStock: Math.max(0, parseInt(document.getElementById('fieldMinStock').value, 10) || 0),
+          notes: document.getElementById('fieldNotes').value.trim()
+        };
+
+        if (id) {
+          const idx = state.products.findIndex((p) => p.id === id);
+          if (idx !== -1) {
+            state.products[idx] = { ...state.products[idx], ...itemData };
+            addLog('Updated Item', itemData.name, `Qty: ${itemData.qty} ${itemData.unit}`);
+            showToast('Item updated');
+          }
+        } else {
+          state.products.unshift({ id: 'f_' + Date.now(), ...itemData });
+          addLog('Added Item', itemData.name, `Initial qty: ${itemData.qty} ${itemData.unit}`);
+          showToast('Item added');
+        }
+
+        saveState();
+        closeProductModal();
+        renderAll();
+      });
+
+      // Delete Confirmation
+      document.getElementById('btnCancelDelete').addEventListener('click', () => {
+        state.pendingDeleteId = null;
+        document.getElementById('confirmModal').classList.add('hidden');
+      });
+
+      document.getElementById('btnConfirmDelete').addEventListener('click', () => {
+        if (state.pendingDeleteId && state.currentRole === 'admin') {
+          const target = state.products.find((p) => p.id === state.pendingDeleteId);
+          state.products = state.products.filter((p) => p.id !== state.pendingDeleteId);
+          if (target) addLog('Deleted Item', target.name, 'Removed from inventory');
+          state.pendingDeleteId = null;
+          saveState();
+          renderAll();
+          showToast('Item deleted');
+        }
+        document.getElementById('confirmModal').classList.add('hidden');
+      });
+
+      // Export & Admin Maintenance
+      document.getElementById('btnExportCsv').addEventListener('click', exportCsv);
+      document.getElementById('btnExportJson').addEventListener('click', exportJson);
+
+      document.getElementById('inputImportJson').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (Array.isArray(parsed)) {
+              state.products = parsed;
+              addLog('Imported Backup', `${parsed.length} items`, 'Loaded from JSON file');
+            } else if (parsed && Array.isArray(parsed.products)) {
+              state.products = parsed.products;
+              if (parsed.settings) state.settings = { ...structuredClone(DEFAULT_SETTINGS), ...parsed.settings };
+              addLog('Imported Backup', `${parsed.products.length} items`, 'Loaded items & settings');
+            } else {
+              showToast('Invalid JSON format');
+              return;
+            }
+            saveState();
+            renderAll();
+            showToast('Backup imported');
+          } catch (err) {
+            showToast('Could not read JSON file');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('btnResetDemo').addEventListener('click', () => {
+        state.products = structuredClone(DEFAULT_PRODUCTS);
+        state.settings = structuredClone(DEFAULT_SETTINGS);
+        state.logs = [];
+        saveState();
+        renderAll();
+        showToast('Sample fabric data & settings restored');
+      });
+
+      document.getElementById('btnClearLog').addEventListener('click', () => {
+        state.logs = [];
+        saveState();
+        renderActivityLog();
+        showToast('Activity log cleared');
+      });
+    });
+  </script>
+</body>
+</html>

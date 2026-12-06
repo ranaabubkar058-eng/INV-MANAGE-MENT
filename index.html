@@ -371,7 +371,7 @@
                 <i data-lucide="shield-check" class="w-5 h-5"></i>
               </div>
               <div>
-                <h2 class="text-base font-bold">Admin Control Panel <span class="text-xs font-normal text-emerald-300">(v6 Auto-Sync)</span></h2>
+                <h2 class="text-base font-bold">Admin Control Panel <span class="text-xs font-normal text-emerald-300">(v7 Built-in Sync)</span></h2>
                 <p class="text-xs text-slate-300">Full control over categories, units, staff permissions, passwords, and cloud sync</p>
               </div>
             </div>
@@ -452,25 +452,20 @@
               </div>
             </div>
 
-            <!-- 3. Mobile + Laptop Cloud Sync (Firebase REST) -->
+            <!-- 3. Built-in Automatic Cloud Sync (Zero Setup) -->
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
               <div class="flex items-start justify-between gap-2">
                 <div>
-                  <h3 class="text-base font-semibold text-slate-900">Mobile &amp; Laptop Cloud Sync</h3>
-                  <p class="text-xs text-slate-500 mt-0.5">Paste your Google Sheets Web App URL (or Firebase URL) to auto-sync mobile &amp; laptop.</p>
+                  <h3 class="text-base font-semibold text-slate-900">Mobile &amp; Laptop Live Sync</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">Built-in cloud sync is active automatically—no link pasting needed.</p>
                 </div>
-                <span id="syncStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 shrink-0">Local Only</span>
+                <span id="syncStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 shrink-0">Auto-Sync ON</span>
               </div>
-              <form id="cloudSyncForm" class="space-y-3">
-                <div>
-                  <label for="cfgCloudUrl" class="block text-xs font-semibold text-slate-700 mb-1">Google Sheets Web App URL / Cloud URL (https://...)</label>
-                  <input id="cfgCloudUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="submit" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Save Sync URL</button>
-                  <button id="btnPullCloud" type="button" class="py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold">Pull from Cloud</button>
-                </div>
-              </form>
+              <p id="syncDebugText" class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">Ready — syncs automatically every 5 seconds and on every change.</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btnPushCloudNow" type="button" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Push This Device</button>
+                <button id="btnPullCloud" type="button" class="py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold">Pull from Cloud</button>
+              </div>
             </div>
 
             <!-- 4. Password & Security Management -->
@@ -779,6 +774,7 @@
     const LOG_STORAGE_KEY = 'inv_mgmt_logs_v5';
     const AUTH_STORAGE_KEY = 'inv_mgmt_auth_v5';
     const SETTINGS_STORAGE_KEY = 'inv_mgmt_settings_v5';
+    const FIXED_CLOUD_URL = 'https://inv-manage-ment-default-rtdb.firebaseio.com';
 
     const DEFAULT_AUTH = {
       appPassword: '1234',
@@ -874,7 +870,7 @@
       } catch (e) {
         // Ignore storage errors
       }
-      if (!skipCloudPush && (state.settings.cloudSyncUrl || '').trim().startsWith('https://')) {
+      if (!skipCloudPush) {
         pushToCloud(true);
       }
     }
@@ -883,57 +879,60 @@
       return url.includes('script.google.com');
     }
 
-    async function pushToCloud(silent = false) {
-      const base = (state.settings.cloudSyncUrl || '').trim().replace(/\/+$/, '');
-      if (!base || !base.startsWith('https://')) {
-        if (!silent) showToast('Set a valid https:// Sync URL in Admin first');
-        return;
+    function setSyncStatus(msg, isError = false) {
+      const el = document.getElementById('syncDebugText');
+      const badge = document.getElementById('syncStatusBadge');
+      if (el) el.textContent = msg;
+      if (badge) {
+        badge.textContent = isError ? 'Sync Error' : 'Auto-Sync ON';
+        badge.className = isError
+          ? 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 shrink-0'
+          : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 shrink-0';
       }
+    }
+
+    async function pushToCloud(silent = false) {
+      const base = FIXED_CLOUD_URL;
       try {
         const payload = JSON.stringify({ products: state.products, settings: state.settings, updatedAt: Date.now() });
-        const res = isGoogleScriptUrl(base)
-          ? await fetch(base, {
-              method: 'POST',
-              redirect: 'follow',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: payload
-            })
-          : await fetch(`${base}/inventory_app.json`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: payload
-            });
+        const res = await fetch(`${base}/inventory_app.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload
+        });
         if (!res.ok) throw new Error('HTTP ' + res.status);
+        setSyncStatus('Last pushed: ' + new Date().toLocaleTimeString());
         if (!silent) showToast('Synced to Cloud');
       } catch (err) {
-        if (!silent) showToast('Cloud push error: ' + (err && err.message ? err.message : 'Check URL'));
+        const msg = err && err.message ? err.message : 'Network error';
+        setSyncStatus('Push error: ' + msg, true);
+        if (!silent) showToast('Cloud push error: ' + msg);
       }
     }
 
     async function pullFromCloud(silent = false) {
-      const base = (state.settings.cloudSyncUrl || '').trim().replace(/\/+$/, '');
-      if (!base || !base.startsWith('https://')) {
-        if (!silent) showToast('Enter a valid https:// Sync URL first');
-        return;
-      }
+      const base = FIXED_CLOUD_URL;
       try {
-        const target = isGoogleScriptUrl(base) ? base : `${base}/inventory_app.json`;
-        const res = await fetch(target, { redirect: 'follow' });
+        const res = await fetch(`${base}/inventory_app.json`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (data && Array.isArray(data.products)) {
           state.products = data.products;
           if (data.settings) {
-            state.settings = { ...structuredClone(DEFAULT_SETTINGS), ...data.settings, cloudSyncUrl: base };
+            state.settings = { ...structuredClone(DEFAULT_SETTINGS), ...data.settings };
           }
           saveState(true);
           renderAll();
+          setSyncStatus('Last synced: ' + new Date().toLocaleTimeString());
           if (!silent) showToast('Pulled latest inventory from Cloud');
         } else {
+          setSyncStatus('Cloud is empty — tap Push This Device');
           if (!silent) showToast('No cloud data found yet');
         }
       } catch (err) {
-        if (!silent) showToast('Cloud pull error: ' + (err && err.message ? err.message : 'Check URL'));
+        const msg = err && err.message ? err.message : 'Network error';
+        setSyncStatus('Pull error: ' + msg, true);
+        if (!silent) showToast('Cloud pull error: ' + msg);
       }
     }
 
@@ -989,7 +988,7 @@
       document.getElementById('navAdminBtn').classList.toggle('hidden', !isAdmin);
       document.getElementById('mobileAdminBtn').classList.toggle('hidden', !isAdmin);
 
-      const hasCloud = Boolean((state.settings.cloudSyncUrl || '').trim().startsWith('https://'));
+      const hasCloud = true;
       const syncBtn = document.getElementById('btnSyncNow');
       syncBtn.classList.toggle('hidden', !hasCloud);
       syncBtn.classList.toggle('inline-flex', hasCloud);
@@ -1274,14 +1273,9 @@
       document.getElementById('cfgDefaultMinStock').value = state.settings.defaultMinStock;
       document.getElementById('cfgStaffCanAdjust').checked = Boolean(state.settings.staffCanAdjust);
       document.getElementById('cfgLockOnStart').checked = Boolean(state.settings.lockOnStart);
-      document.getElementById('cfgCloudUrl').value = state.settings.cloudSyncUrl || '';
+      
 
-      const syncBadge = document.getElementById('syncStatusBadge');
-      const hasUrl = Boolean((state.settings.cloudSyncUrl || '').trim().startsWith('https://'));
-      syncBadge.textContent = hasUrl ? 'Cloud Ready' : 'Local Only';
-      syncBadge.className = hasUrl
-        ? 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700 shrink-0'
-        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 shrink-0';
+
 
       const catList = document.getElementById('adminCategoriesList');
       catList.innerHTML = state.settings.categories.map((c, idx) => `
@@ -1368,18 +1362,16 @@
       switchTab('inventory');
       renderAll();
       if (window.lucide) lucide.createIcons();
-      if ((state.settings.cloudSyncUrl || '').trim().startsWith('https://')) {
-        pullFromCloud(true);
-      }
+      pullFromCloud(true);
       if (autoSyncTimer) clearInterval(autoSyncTimer);
       autoSyncTimer = setInterval(() => {
         if (!state.isAppUnlocked) return;
         const modalOpen = !document.getElementById('productModal').classList.contains('hidden') ||
                           !document.getElementById('detailModal').classList.contains('hidden');
-        if (!modalOpen && (state.settings.cloudSyncUrl || '').trim().startsWith('https://')) {
+        if (!modalOpen) {
           pullFromCloud(true);
         }
-      }, 10000);
+      }, 5000);
     }
 
     function openProductModal(product = null) {
@@ -1896,17 +1888,7 @@
         showToast('Store settings saved');
       });
 
-      document.getElementById('cloudSyncForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        state.settings.cloudSyncUrl = document.getElementById('cfgCloudUrl').value.trim();
-        saveState(true);
-        renderAll();
-        if (state.settings.cloudSyncUrl) {
-          await pullFromCloud(false);
-        } else {
-          showToast('Cloud sync URL cleared (Local Only)');
-        }
-      });
+      document.getElementById('btnPushCloudNow').addEventListener('click', () => pushToCloud(false));
 
       document.getElementById('btnPullCloud').addEventListener('click', () => pullFromCloud(false));
 
